@@ -106,8 +106,7 @@ pub enum ProcedureError {
 pub type AsyncProcedureFuture =
     Pin<Box<(dyn Future<Output = Result<(), ProcedureError>> + Send + 'static)>>;
 #[cfg(not(feature = "thread-safe-futures"))]
-pub type AsyncProcedureFuture =
-    Pin<Box<(dyn Future<Output = Result<(), ProcedureError>> + 'static)>>;
+pub type AsyncProcedureFuture = Pin<Box<dyn Future<Output = Result<(), ProcedureError>> + 'static>>;
 
 #[derive(Error, Debug)]
 pub enum CallError {
