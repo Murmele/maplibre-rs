@@ -1,11 +1,9 @@
 use std::{
-    any,
     any::TypeId,
-    cell::UnsafeCell,
-    collections::{btree_map, BTreeMap, HashSet},
+    collections::{BTreeMap, HashSet, btree_map},
 };
 
-use downcast_rs::{impl_downcast, Downcast};
+use downcast_rs::{Downcast, impl_downcast};
 
 use crate::{
     coords::{Quadkey, WorldTileCoords},
@@ -25,7 +23,7 @@ impl_downcast!(TileComponent);
 #[derive(Default)]
 pub struct Tiles {
     pub tiles: BTreeMap<Quadkey, Tile>,
-    pub components: BTreeMap<Quadkey, Vec<UnsafeCell<Box<dyn TileComponent>>>>,
+    pub components: BTreeMap<Quadkey, Vec<Box<dyn TileComponent>>>,
     pub geometry_index: GeometryIndex,
 }
 
@@ -91,7 +89,7 @@ impl<'w> TileSpawnResult<'w> {
                     panic!("Can not add a component at {coords}. Entity does not exist.",)
                 }
                 btree_map::Entry::Occupied(mut entry) => {
-                    entry.get_mut().push(UnsafeCell::new(Box::new(component)));
+                    entry.get_mut().push(Box::new(component));
                 }
             }
         }
@@ -151,14 +149,9 @@ impl<'a, T: TileComponent> ComponentQuery for &'a T {
         components
             .iter()
             // FIXME tcs: Is this safe? We cast directly to & instead of &mut
-            .find(|component| unsafe {
-                component.get().as_ref().unwrap().as_ref().type_id() == TypeId::of::<T>()
-            })
+            .find(|component| unsafe { component.as_ref().type_id() == TypeId::of::<T>() })
             .map(|component| unsafe {
                 component
-                    .get()
-                    .as_ref()
-                    .unwrap()
                     .as_ref()
                     .downcast_ref()
                     .expect("inserted component has wrong TypeId")
@@ -206,71 +199,9 @@ impl<'a, T: TileComponent> ComponentQueryMut for &'a mut T {
 
         components
             .iter_mut()
-            .find(|component| unsafe {
-                component.get().as_ref().unwrap().as_ref().type_id() == TypeId::of::<T>()
-            })
+            .find(|component| unsafe { component.as_ref().type_id() == TypeId::of::<T>() })
             .map(|component| {
                 component
-                    .get_mut()
-                    .as_mut()
-                    .downcast_mut()
-                    .expect("inserted component has wrong TypeId")
-            })
-    }
-}
-
-// ComponentQueryUnsafe
-
-pub trait ComponentQueryUnsafe: ComponentQueryMut {
-    unsafe fn query_unsafe<'t, 's>(
-        tiles: &'t Tiles,
-        tile: Tile,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'t>>;
-}
-
-impl<'a, T: TileComponent> ComponentQueryUnsafe for &'a T {
-    unsafe fn query_unsafe<'t, 's>(
-        tiles: &'t Tiles,
-        tile: Tile,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'t>> {
-        <&T as ComponentQuery>::query(tiles, tile, state)
-    }
-}
-
-impl<'a, T: TileComponent> ComponentQueryUnsafe for &'a mut T {
-    /// SAFETY: Safe if tiles is borrowed mutably.
-    // FIXME tcs: check if really safe
-    unsafe fn query_unsafe<'t, 's>(
-        tiles: &'t Tiles,
-        tile: Tile,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'t>> {
-        let id = TypeId::of::<T>();
-        let borrowed = &mut state.state.mutably_borrowed;
-
-        if borrowed.contains(&id) {
-            panic!(
-                "tried to borrow an {} more than once mutably",
-                any::type_name::<T>()
-            )
-        }
-
-        borrowed.insert(id);
-
-        let components = tiles.components.get(&tile.coords.build_quad_key()?)?;
-
-        components
-            .iter()
-            .find(|component| {
-                component.get().as_ref().unwrap().as_ref().type_id() == TypeId::of::<T>()
-            })
-            .map(|component| {
-                component
-                    .get()
-                    .as_mut()
-                    .unwrap()
                     .downcast_mut()
                     .expect("inserted component has wrong TypeId")
             })
@@ -295,32 +226,32 @@ impl<CQ1: ComponentQuery, CQ2: ComponentQuery> ComponentQuery for (CQ1, CQ2) {
     }
 }
 
-impl<
-        CQ1: ComponentQueryMut + ComponentQueryUnsafe + 'static,
-        CQ2: ComponentQueryMut + ComponentQueryUnsafe + 'static,
-    > ComponentQueryMut for (CQ1, CQ2)
-{
-    type MutItem<'t> = (CQ1::MutItem<'t>, CQ2::MutItem<'t>);
-    type State<'s> = EphemeralQueryState<'s>;
+// impl<
+//     CQ1: ComponentQueryMut + ComponentQueryUnsafe + 'static,
+//     CQ2: ComponentQueryMut + ComponentQueryUnsafe + 'static,
+// > ComponentQueryMut for (CQ1, CQ2)
+// {
+//     type MutItem<'t> = (CQ1::MutItem<'t>, CQ2::MutItem<'t>);
+//     type State<'s> = EphemeralQueryState<'s>;
 
-    fn query_mut<'t, 's>(
-        tiles: &'t mut Tiles,
-        tile: Tile,
-        mut state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'t>> {
-        unsafe {
-            Some((
-                <CQ1 as ComponentQueryUnsafe>::query_unsafe(
-                    tiles,
-                    tile,
-                    state.clone_to::<CQ1::State<'_>>(),
-                )?,
-                <CQ2 as ComponentQueryUnsafe>::query_unsafe(
-                    tiles,
-                    tile,
-                    state.clone_to::<CQ2::State<'_>>(),
-                )?,
-            ))
-        }
-    }
-}
+//     fn query_mut<'t, 's>(
+//         tiles: &'t mut Tiles,
+//         tile: Tile,
+//         mut state: Self::State<'s>,
+//     ) -> Option<Self::MutItem<'t>> {
+//         unsafe {
+//             Some((
+//                 <CQ1 as ComponentQueryUnsafe>::query_unsafe(
+//                     tiles,
+//                     tile,
+//                     state.clone_to::<CQ1::State<'_>>(),
+//                 )?,
+//                 <CQ2 as ComponentQueryUnsafe>::query_unsafe(
+//                     tiles,
+//                     tile,
+//                     state.clone_to::<CQ2::State<'_>>(),
+//                 )?,
+//             ))
+//         }
+//     }
+// }

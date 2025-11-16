@@ -8,7 +8,7 @@ use crate::{
         tile_view_pattern::WgpuTileViewPattern,
     },
     tcs::tiles::Tile,
-    vector::{render_commands::DrawVectorTiles, VectorBufferPool},
+    vector::{VectorBufferPool, render_commands::DrawVectorTiles},
 };
 
 pub fn queue_system(MapContext { world, .. }: &mut MapContext) {

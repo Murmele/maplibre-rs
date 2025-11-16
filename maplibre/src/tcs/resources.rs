@@ -1,6 +1,6 @@
-use std::{any, any::TypeId, cell::UnsafeCell, collections::HashMap};
+use std::{any::TypeId, collections::HashMap};
 
-use downcast_rs::{impl_downcast, Downcast};
+use downcast_rs::{Downcast, impl_downcast};
 
 use crate::tcs::{EphemeralQueryState, GlobalQueryState, QueryState};
 
@@ -11,7 +11,7 @@ impl<T> Resource for T where T: 'static {}
 
 #[derive(Default)]
 pub struct Resources {
-    resources: Vec<UnsafeCell<Box<dyn Resource>>>,
+    resources: Vec<Box<dyn Resource>>,
     index: HashMap<TypeId, usize>,
 }
 
@@ -33,7 +33,7 @@ impl Resources {
 
     pub fn insert<R: Resource>(&mut self, resource: R) {
         let index = self.resources.len();
-        self.resources.push(UnsafeCell::new(Box::new(resource)));
+        self.resources.push(Box::new(resource));
         self.index.insert(TypeId::of::<R>(), index);
     }
 
@@ -43,17 +43,11 @@ impl Resources {
 
     pub fn get<R: Resource>(&self) -> Option<&R> {
         if let Some(index) = self.index.get(&TypeId::of::<R>()) {
-            unsafe {
-                return Some(
-                    self.resources[*index]
-                        // FIXME tcs: Is this safe? We cast directly to & instead of &mut
-                        .get()
-                        .as_ref()
-                        .unwrap()
-                        .downcast_ref()
-                        .expect("inserted resource has wrong TypeId"),
-                );
-            }
+            return Some(
+                self.resources[*index]
+                    .downcast_ref()
+                    .expect("inserted resource has wrong TypeId"),
+            );
         }
         None
     }
@@ -62,7 +56,6 @@ impl Resources {
         if let Some(index) = self.index.get(&TypeId::of::<R>()) {
             return Some(
                 self.resources[*index]
-                    .get_mut()
                     .downcast_mut()
                     .expect("inserted resource has wrong TypeId"),
             );
@@ -139,57 +132,54 @@ impl<'a, R: Resource> ResourceQueryMut for &'a mut R {
     }
 }
 
-// ResourceQueryUnsafe
+// // ResourceQueryUnsafe
 
-pub trait ResourceQueryUnsafe: ResourceQueryMut {
-    unsafe fn query_unsafe<'r, 's>(
-        resources: &'r Resources,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'r>>;
-}
+// pub trait ResourceQueryUnsafe: ResourceQueryMut {
+//     unsafe fn query_unsafe<'r, 's>(
+//         resources: &'r Resources,
+//         state: Self::State<'s>,
+//     ) -> Option<Self::MutItem<'r>>;
+// }
 
-impl<'a, R: Resource> ResourceQueryUnsafe for &'a R {
-    unsafe fn query_unsafe<'r, 's>(
-        resources: &'r Resources,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'r>> {
-        <&R as ResourceQuery>::query(resources, state)
-    }
-}
+// impl<'a, R: Resource> ResourceQueryUnsafe for &'a R {
+//     unsafe fn query_unsafe<'r, 's>(
+//         resources: &'r Resources,
+//         state: Self::State<'s>,
+//     ) -> Option<Self::MutItem<'r>> {
+//         <&R as ResourceQuery>::query(resources, state)
+//     }
+// }
 
-impl<'a, R: Resource> ResourceQueryUnsafe for &'a mut R {
-    /// SAFETY: Safe if tiles is borrowed mutably.
-    // FIXME tcs: check if really safe
-    unsafe fn query_unsafe<'r, 's>(
-        resources: &'r Resources,
-        state: Self::State<'s>,
-    ) -> Option<Self::MutItem<'r>> {
-        let id = TypeId::of::<R>();
-        let borrowed = &mut state.state.mutably_borrowed;
+// impl<'a, R: Resource> ResourceQueryUnsafe for &'a mut R {
+//     /// SAFETY: Safe if tiles is borrowed mutably.
+//     // FIXME tcs: check if really safe
+//     unsafe fn query_unsafe<'r, 's>(
+//         resources: &'r Resources,
+//         state: Self::State<'s>,
+//     ) -> Option<Self::MutItem<'r>> {
+//         let id = TypeId::of::<R>();
+//         let borrowed = &mut state.state.mutably_borrowed;
 
-        if borrowed.contains(&id) {
-            panic!(
-                "tried to borrow an {} more than once mutably",
-                any::type_name::<R>()
-            )
-        }
+//         if borrowed.contains(&id) {
+//             panic!(
+//                 "tried to borrow an {} more than once mutably",
+//                 any::type_name::<R>()
+//             )
+//         }
 
-        borrowed.insert(id);
+//         borrowed.insert(id);
 
-        if let Some(index) = resources.index.get(&TypeId::of::<R>()) {
-            return Some(
-                resources.resources[*index]
-                    .get()
-                    .as_mut()
-                    .unwrap()
-                    .downcast_mut()
-                    .expect("inserted resource has wrong TypeId"),
-            );
-        }
+//         if let Some(index) = resources.index.get(&TypeId::of::<R>()) {
+//             return Some(
+//                 resources.resources[*index]
+//                     .downcast_mut()
+//                     .expect("inserted resource has wrong TypeId"),
+//             );
+//         }
 
-        None
-    }
-}
+//         None
+//     }
+// }
 
 // Lift to tuples
 
